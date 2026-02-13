@@ -1,10 +1,10 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { GoogleGenAI, Type } from "@google/genai";
 
-// --- Constants & Data ---
+// --- 常數與設定 ---
 
 interface Fortune {
-  id: number;
   title: string;
   poem: string;
   interpretation: string;
@@ -13,217 +13,107 @@ interface Fortune {
   code: string;
 }
 
-interface FortuneRecord {
+interface FortuneRecord extends Fortune {
   timestamp: number;
-  fortuneId: number;
-  title: string;
-  code: string;
-  award: string;
+  rank: string;
 }
-
-const FORTUNES: Fortune[] = [
-  {
-    id: 1,
-    title: "【大吉】踏踏聚寶籤",
-    poem: "四腳落地皆是金，掌下自有聚寶盆。\n一步一印生財路，越跑越旺富滿門。",
-    interpretation: "你家寵物最近是不是喜歡在家裡跑來跑去，或是喜歡用腳掌抓抓挖挖？別阻止牠！這叫「腳踏七星，步步生財」。牠每跑一步，都是在幫你把外面的錢「踩」進家裡；牠用力抓地/挖砂，是在幫你「掘金」啊！",
-    award: "獲得 $168 護掌金",
-    recommendation: "既然這雙腳是用來賺錢的，當然要保養好！用【爪子清潔慕斯】或【環境除臭液】，讓這條「財路」乾乾淨淨。",
-    code: "MUZNY168"
-  },
-  {
-    id: 2,
-    title: "【上吉】蹭蹭貴人籤",
-    poem: "身帶奇香人緣好，轉身擺尾貴人到。\n撒嬌一聲值千金，桃花朵朵開懷抱。",
-    interpretation: "恭喜！你家寵物是你的最強公關。當牠主動用身體磨蹭你、對你翻肚子或是對著你搖尾巴時，牠其實是在把身上的「人緣好運傳染給你！這代表今年你將會有貴人相助，業績或訂單會像牠的毛一樣黏著你不放。",
-    award: "獲得 $88 桃花金",
-    recommendation: "保持好味道，貴人才會近！隨身帶著【除臭噴霧】或使用【洗毛精】，讓寵物隨時香噴噴，魅力值點滿。",
-    code: "MUZNY088"
-  },
-  {
-    id: 3,
-    title: "【上上】黃金萬兩籤",
-    poem: "每日產出黃金堆，財庫豐盈不吃虧。\n流水便是生財水，淨化得宜發大財。",
-    interpretation: "俗話說「肥水不落外人田」。寵物每天製造的便便（黃金）和尿尿（財水），雖然味道重了點，但那可是財庫滿溢的象徵！只要這隻神獸還在拉，就代表你家產能持續運轉，財源滾滾而來。",
-    award: "獲得 $88 淨化金",
-    recommendation: "保持好味道，貴人才會近！使用【洗毛精】，讓寵物隨時香噴噴，魅力值點滿。",
-    code: "MUZNY88"
-  },
-  {
-    id: 4,
-    title: "【中吉】大口納財籤",
-    poem: "能吃能咬福氣厚，口張便把四方收。\n咬定青山不放鬆，緊咬錢脈不讓溜。",
-    interpretation: "覺得寵物愛亂咬東西或貪吃嗎？這其實是「咬住機會不放」的吉兆！牠那張嘴是用來「吞納百財」的。愛吃代表食祿豐厚，愛咬代表行動力強。今年你也會像牠一樣，看到賺錢的機會就狠狠咬住！",
-    award: "獲得 滿千折百 優惠券",
-    recommendation: "吃完要擦嘴，咬完要清潔！用【舒口水】或【洗碗慕斯】，保證「入口」的都是好運。",
-    code: "MUZNY100"
-  },
-  {
-    id: 5,
-    title: "【吉】金身護體籤",
-    poem: "毛色晶亮納財福，金身護體病不入。\n梳理穢氣精氣足，歲歲平安便是富。",
-    interpretation: "你家寵物最近是不是常把自己舔得乾乾淨淨，或是舒服地伸懶腰、曬太陽？這代表牠正在修煉「金剛不壞之身」！毛色發亮代表財庫光鮮，精神好運勢旺。「健康就是最大的財富」，牠身體強健，幫你省下大筆醫藥費，這就是最穩當的守財之道！",
-    award: "獲得 全館 95 折 平安券",
-    recommendation: "既然要練金身，皮膚保養不能少！用【草本木酢乳膏】或【肌膚木酢液】，幫牠建立天然防護罩，讓蟲蟲都不敢靠近，健康久久。",
-    code: "MUZNY95"
-  }
-];
 
 enum GameState {
   START,
   ANIMATING,
   RESULT,
-  HISTORY
+  ERROR
 }
 
-// --- Components ---
+// 獎項配置與中獎機率區間 (加權)
+const RANK_CONFIG: Record<string, { award: string; code: string; range: [number, number] }> = {
+  "【大吉】": { award: "獲得 $168 護掌金", code: "MUZNY168", range: [0, 1] },      // 1%
+  "【上吉】": { award: "獲得 $88 桃花金", code: "MUZNY088", range: [1, 6] },      // 5%
+  "【上上】": { award: "獲得 $88 淨化金", code: "MUZNY88", range: [6, 15] },     // 9%
+  "【中吉】": { award: "獲得 滿千折百 優惠券", code: "MUZNY100", range: [15, 40] }, // 25%
+  "【吉】":   { award: "獲得 全館 95 折 平安券", code: "MUZNY95", range: [40, 100] }, // 60%
+};
 
-const StartScreen: React.FC<{ onStart: () => void, onShowHistory: () => void, hasDrawn: boolean }> = ({ onStart, onShowHistory, hasDrawn }) => (
-  <div className="flex flex-col items-center text-center p-6 bg-cream-bg rounded-3xl shadow-2xl border-4 border-newyear-red">
-    <div className="mb-4 text-newyear-red text-6xl animate-float">🐎</div>
-    <h1 className="text-3xl font-black text-newyear-red mb-2 tracking-widest">
+// --- 子組件 ---
+
+const StartScreen: React.FC<{ onStart: () => void, hasDrawn: boolean }> = ({ onStart, hasDrawn }) => (
+  <div className="flex flex-col items-center text-center p-8 bg-cream-bg rounded-3xl shadow-2xl border-4 border-newyear-red red-envelope-shadow">
+    <div className="mb-4 text-newyear-red text-7xl animate-float">🐎</div>
+    <h1 className="text-4xl font-black text-newyear-red mb-2 tracking-widest font-serif">
       新春求好籤
     </h1>
-    <h2 className="text-xl font-bold text-newyear-gold mb-8">
-      紅包馬上到
+    <h2 className="text-xl font-bold text-newyear-gold mb-10 font-serif">
+      AI 靈師為您開運
     </h2>
     
-    <div className="relative mb-10">
-      <div className="text-8xl filter drop-shadow-lg">🏮</div>
-      <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-4xl mt-2">🧧</div>
+    <div className="relative mb-12">
+      <div className="text-9xl filter drop-shadow-xl">🏮</div>
+      <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-5xl mt-2">🧧</div>
     </div>
 
-    <div className="mb-8">
-      <p className="text-gray-700 leading-relaxed px-4">
-        馬年大吉大利，<br/>抽取最高 <span className="text-newyear-red font-bold text-xl">$168</span> 開運金
+    <div className="mb-10">
+      <p className="text-gray-700 leading-relaxed px-4 text-lg">
+        馬年大吉大利，<br/>抽取最高 <span className="text-newyear-red font-bold text-2xl">$168</span> 開運金
       </p>
-      <p className="text-red-500 text-xs mt-2 font-bold bg-red-50 py-1 px-3 rounded-full inline-block">
+      <p className="text-red-500 text-xs mt-4 font-bold bg-red-50 py-2 px-4 rounded-full inline-block border border-red-100">
         ※ 靈籤誠心，每人限求一籤 ※
       </p>
     </div>
 
-    <div className="w-full space-y-4">
-      <button 
-        onClick={onStart}
-        className={`w-full text-white font-black py-4 px-8 rounded-full text-xl shadow-lg transition-all transform hover:scale-105 border-b-4 active:border-b-0 active:translate-y-1 ${
-          hasDrawn 
-            ? 'bg-newyear-gold border-yellow-800' 
-            : 'bg-newyear-red animate-pulse-slow border-red-900'
-        }`}
-      >
-        {hasDrawn ? '查看我的靈籤' : '立即求籤'} <i className={`fas ${hasDrawn ? 'fa-eye' : 'fa-hand-sparkles'} ml-2`}></i>
-      </button>
-      
-      {hasDrawn && (
-        <button 
-          onClick={onShowHistory}
-          className="w-full bg-white text-newyear-red font-bold py-3 px-8 rounded-full text-lg border-2 border-newyear-red shadow hover:bg-red-50 transition-all"
-        >
-          查看歷史紀錄
-        </button>
-      )}
-    </div>
+    <button 
+      onClick={onStart}
+      className={`w-full text-white font-black py-5 px-8 rounded-full text-xl shadow-xl transition-all transform hover:scale-105 border-b-8 active:border-b-0 active:translate-y-1 ${
+        hasDrawn ? 'bg-newyear-gold border-yellow-800' : 'bg-newyear-red animate-pulse-slow border-red-900'
+      }`}
+    >
+      {hasDrawn ? '查看我的靈籤' : '立即求籤'} <i className={`fas ${hasDrawn ? 'fa-eye' : 'fa-hand-sparkles'} ml-3`}></i>
+    </button>
   </div>
 );
 
-const AnimationScreen: React.FC = () => (
-  <div className="flex flex-col items-center justify-center p-10 h-[450px]">
-    <div className="text-center relative">
-      <div className="relative w-64 h-72 flex flex-col items-center justify-center mb-12">
-        <div className="absolute top-[-20px] left-1/2 text-8xl animate-hand-pick z-50 pointer-events-none select-none">
-          🤚
-        </div>
-        <div className="relative w-40 h-48 animate-shake">
-          <div className="absolute -top-20 left-0 right-0 flex justify-center items-end space-x-[-10px] z-10">
-            <div className="w-3 h-32 bg-yellow-500 border-2 border-amber-800 rounded-full transform -rotate-15 origin-bottom"></div>
-            <div className="w-3 h-36 bg-yellow-400 border-2 border-amber-800 rounded-full transform -rotate-6 origin-bottom shadow-lg"></div>
-            <div className="w-4 h-44 bg-yellow-300 border-2 border-amber-900 rounded-full transform rotate-3 origin-bottom -translate-y-2 shadow-xl z-20 animate-stick-rise relative">
-                <div className="absolute top-2 left-1/2 -translate-x-1/2 w-2 h-8 bg-red-600 rounded-sm"></div>
-            </div>
-            <div className="w-3 h-36 bg-yellow-400 border-2 border-amber-800 rounded-full transform rotate-12 origin-bottom"></div>
-            <div className="w-3 h-32 bg-yellow-500 border-2 border-amber-800 rounded-full transform rotate-20 origin-bottom"></div>
-          </div>
-          <div className="absolute inset-0 bg-newyear-red border-4 border-newyear-gold rounded-b-3xl rounded-t-lg z-30 flex flex-col items-center justify-center shadow-2xl overflow-hidden">
-             <div className="w-24 h-24 border-2 border-newyear-gold rounded-full flex items-center justify-center bg-red-800 shadow-inner">
-                <div className="w-20 h-20 border border-newyear-gold rounded-full flex items-center justify-center">
-                   <span className="text-newyear-gold font-black text-4xl font-serif">籤</span>
-                </div>
-             </div>
-             <div className="absolute inset-0 opacity-10 bg-[url('https://www.transparenttextures.com/patterns/paper-fibers.png')] pointer-events-none"></div>
-             <div className="mt-2 text-newyear-gold text-[10px] tracking-widest font-bold opacity-80">木酢寵物達人</div>
-          </div>
-          <div className="absolute top-3 left-3 w-full h-full bg-black rounded-b-3xl rounded-t-lg -z-10 blur-md opacity-30"></div>
-        </div>
-      </div>
-      <div className="space-y-3">
-        <h3 className="text-newyear-red text-2xl font-black tracking-[0.3em] animate-pulse">
-          神獸感應中...
-        </h3>
-        <p className="text-newyear-gold font-bold text-lg animate-bounce">正在為您挑選馬年上好靈籤</p>
-      </div>
-    </div>
-  </div>
-);
+const AnimationScreen: React.FC = () => {
+  const [msgIndex, setMsgIndex] = useState(0);
+  const messages = ["正在召喚 2026 神獸...", "讀取馬年星象氣運...", "靈師正在為您點亮明燈...", "感應寵物與主人的緣分..."];
 
-const HistoryScreen: React.FC<{ history: FortuneRecord[], onBack: () => void }> = ({ history, onBack }) => {
-  const formatDate = (ts: number) => {
-    const d = new Date(ts);
-    return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
-  };
+  useEffect(() => {
+    const timer = setInterval(() => setMsgIndex(prev => (prev + 1) % messages.length), 800);
+    return () => clearInterval(timer);
+  }, []);
 
   return (
-    <div className="flex flex-col items-center p-4 w-full animate-draw">
-      <div className="bg-cream-bg w-full rounded-2xl shadow-xl border-2 border-newyear-gold overflow-hidden">
-        <div className="bg-newyear-red text-white py-4 px-6 flex justify-between items-center">
-          <h2 className="text-xl font-black tracking-widest">抽籤紀錄</h2>
-          <button onClick={onBack} className="text-white hover:text-newyear-gold transition-colors">
-            <i className="fas fa-times text-xl"></i>
-          </button>
+    <div className="flex flex-col items-center justify-center p-10 h-[500px]">
+      <div className="text-center relative">
+        <div className="relative w-64 h-80 flex flex-col items-center justify-center mb-12">
+          <div className="absolute top-[-30px] left-1/2 text-8xl animate-hand-pick z-50 select-none">🤚</div>
+          <div className="relative w-44 h-52 animate-shake">
+            <div className="absolute -top-24 left-0 right-0 flex justify-center items-end space-x-[-10px] z-10">
+              <div className="w-4 h-48 bg-yellow-300 border-2 border-amber-900 rounded-full animate-stick-rise relative z-20">
+                <div className="absolute top-2 left-1/2 -translate-x-1/2 w-2 h-10 bg-red-600 rounded-sm"></div>
+              </div>
+            </div>
+            <div className="absolute inset-0 bg-newyear-red border-4 border-newyear-gold rounded-b-3xl rounded-t-xl z-30 flex items-center justify-center shadow-2xl">
+               <div className="w-24 h-24 border-2 border-newyear-gold rounded-full flex items-center justify-center bg-red-800">
+                  <span className="text-newyear-gold font-black text-5xl font-serif">籤</span>
+               </div>
+            </div>
+          </div>
         </div>
-
-        <div className="p-4 max-h-[400px] overflow-y-auto">
-          {history.length === 0 ? (
-            <div className="text-center py-10 text-gray-400">
-              <i className="fas fa-history text-4xl mb-2 opacity-20"></i>
-              <p>尚無任何求籤紀錄</p>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {[...history].reverse().map((record, index) => (
-                <div key={index} className="bg-white p-3 rounded-lg border border-gray-100 shadow-sm">
-                  <div className="flex justify-between items-start mb-2">
-                    <span className="text-newyear-red font-bold text-sm">{record.title}</span>
-                    <span className="text-gray-400 text-[10px]">{formatDate(record.timestamp)}</span>
-                  </div>
-                  <div className="text-newyear-gold font-black text-md mb-1">{record.award}</div>
-                  <div className="flex items-center justify-between text-xs bg-gray-50 p-2 rounded">
-                    <span className="font-mono text-gray-500">折扣碼：{record.code}</span>
-                    <button 
-                      onClick={() => navigator.clipboard.writeText(record.code)}
-                      className="text-newyear-red font-bold hover:underline"
-                    >
-                      複製
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+        <div className="space-y-4">
+          <h3 className="text-newyear-red text-2xl font-black tracking-[0.3em] font-serif">{messages[msgIndex]}</h3>
+          <div className="flex justify-center space-x-1">
+            <div className="w-2 h-2 bg-newyear-gold rounded-full animate-bounce" style={{ animationDelay: '0s' }}></div>
+            <div className="w-2 h-2 bg-newyear-gold rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
+            <div className="w-2 h-2 bg-newyear-gold rounded-full animate-bounce" style={{ animationDelay: '0.4s' }}></div>
+          </div>
         </div>
       </div>
-
-      <button 
-        onClick={onBack}
-        className="mt-6 w-full bg-newyear-red text-white font-bold py-3 rounded-full shadow hover:bg-red-700 transition-all"
-      >
-        返回主畫面
-      </button>
     </div>
   );
 };
 
-const ResultScreen: React.FC<{ fortune: Fortune, onShowHistory: () => void }> = ({ fortune, onShowHistory }) => {
+const ResultScreen: React.FC<{ fortune: FortuneRecord }> = ({ fortune }) => {
   const [copied, setCopied] = useState(false);
+  const isSpecial = fortune.title.includes('上吉') || fortune.title.includes('上上');
 
   const handleCopy = () => {
     navigator.clipboard.writeText(fortune.code);
@@ -233,170 +123,190 @@ const ResultScreen: React.FC<{ fortune: Fortune, onShowHistory: () => void }> = 
 
   return (
     <div className="animate-draw flex flex-col items-center p-4">
-      <div className="bg-white w-full rounded-xl shadow-2xl overflow-hidden border-2 border-newyear-gold relative">
-        <div className="bg-newyear-red text-white py-4 px-6 text-center">
-          <h2 className="text-2xl font-black tracking-widest">{fortune.title}</h2>
+      <div className="bg-white w-full rounded-2xl shadow-2xl overflow-hidden border-2 border-newyear-gold relative">
+        <div className="bg-newyear-red text-white py-5 px-6 text-center shadow-md">
+          <h2 className="text-3xl font-black tracking-widest font-serif">{fortune.title}</h2>
         </div>
-
+        
         <div className="p-6 fortune-paper">
-          <div className="mb-8 p-4 border-2 border-newyear-gold bg-red-50 relative">
-             <div className="absolute -top-3 left-1/2 transform -translate-x-1/2 bg-newyear-gold text-white text-xs px-2 py-0.5 rounded">
-              新春籤詩
+          <div className="mb-8 p-6 border-2 border-newyear-gold bg-red-50 relative rounded-lg">
+             <div className="absolute -top-3 left-1/2 transform -translate-x-1/2 bg-newyear-gold text-white text-xs px-3 py-1 rounded-full shadow-sm">
+              馬年開運籤詩
             </div>
-            <div className="text-center italic text-base font-bold text-newyear-red leading-relaxed whitespace-pre-line">
+            <div className="text-center italic text-xl font-bold text-newyear-red leading-loose whitespace-pre-line font-serif py-2">
               {fortune.poem}
             </div>
           </div>
 
-          <div className="mb-6">
-            <div className="bg-orange-50 p-4 rounded-lg border-l-4 border-newyear-gold">
-              <h5 className="font-bold text-newyear-red mb-1">【解籤】</h5>
-              <p className="text-gray-700 leading-relaxed text-sm">
-                {fortune.interpretation}
-              </p>
-            </div>
+          <div className="mb-6 bg-orange-50 p-5 rounded-xl border-l-8 border-newyear-gold text-sm text-gray-700 leading-relaxed shadow-sm">
+            <h5 className="font-bold text-newyear-red mb-2 flex items-center">
+              <i className="fas fa-scroll mr-2"></i> 【靈師解籤】
+            </h5>
+            {fortune.interpretation}
           </div>
 
-          <div className="mb-6 bg-yellow-100 p-4 rounded-xl border-2 border-dashed border-newyear-gold">
-            <h5 className="text-center font-black text-newyear-red mb-2 text-lg">
-              🏮 開運法寶 🏮
+          <div className="mb-6 bg-yellow-50 p-6 rounded-2xl border-2 border-dashed border-newyear-gold shadow-inner">
+            <h5 className="text-center font-black text-newyear-red mb-4 text-xl font-serif">
+              🏮 寵物開運紅包 🏮
             </h5>
-            <div className="text-center text-2xl font-black text-red-600 mb-2">
+            <div className="text-center text-3xl font-black text-red-600 mb-4 drop-shadow-sm">
               {fortune.award}
             </div>
-            <div className="flex items-center justify-between bg-white p-2 rounded border border-newyear-gold">
-              <code className="text-gray-600 font-mono text-sm">{fortune.code}</code>
+            <div className="flex items-center justify-between bg-white p-3 rounded-lg border border-newyear-gold mb-2 shadow-sm">
+              <code className="text-gray-600 font-mono font-bold text-lg">{fortune.code}</code>
               <button 
                 onClick={handleCopy}
-                className={`text-xs px-3 py-1 rounded transition-colors ${copied ? 'bg-green-500 text-white' : 'bg-newyear-gold text-white'}`}
+                className={`px-4 py-2 rounded-lg font-bold transition-all shadow-sm ${copied ? 'bg-green-500 text-white' : 'bg-newyear-gold text-white hover:bg-yellow-600'}`}
               >
-                {copied ? '已複製' : '複製折扣碼'}
+                {copied ? <i className="fas fa-check"></i> : '複製'}
               </button>
             </div>
+            {isSpecial && (
+              <div className="text-center text-xs text-red-600 font-black mt-3 animate-pulse">
+                🧧 消費滿 999 元即可折抵 🧧
+              </div>
+            )}
           </div>
 
-          <div className="mb-6 text-sm">
-            <h5 className="font-bold text-newyear-red mb-1">💡 木酢推薦：</h5>
-            <p className="text-gray-600 italic">
-              {fortune.recommendation}
-            </p>
+          <div className="text-xs text-gray-600 italic bg-gray-50 p-3 rounded-lg border border-gray-100">
+            <span className="font-bold text-newyear-red"><i className="fas fa-lightbulb mr-1"></i> 木酢推薦：</span>
+            {fortune.recommendation}
           </div>
         </div>
       </div>
 
-      <div className="w-full mt-6 grid grid-cols-2 gap-4">
-        <button 
-          onClick={() => window.open('https://lihi.cc/apXps', '_blank')}
-          className="bg-newyear-gold text-white font-bold py-3 px-4 rounded-full shadow hover:bg-yellow-600 transition-all text-sm flex items-center justify-center"
-        >
-          <i className="fas fa-shopping-bag mr-2"></i> 立即使用
-        </button>
-        <button 
-          onClick={onShowHistory}
-          className="bg-white text-newyear-red border-2 border-newyear-red font-bold py-3 px-4 rounded-full shadow hover:bg-red-50 transition-all text-sm flex items-center justify-center"
-        >
-          <i className="fas fa-history mr-2"></i> 查看紀錄
-        </button>
-      </div>
+      <button 
+        onClick={() => window.open('https://lihi.cc/apXps', '_blank')} 
+        className="w-full mt-8 bg-newyear-red text-white font-black py-5 rounded-full shadow-2xl hover:scale-105 transition-all text-xl border-b-4 border-red-900 active:border-b-0 active:translate-y-1"
+      >
+        前往木酢達人購物 <i className="fas fa-shopping-cart ml-2"></i>
+      </button>
 
-      <p className="mt-6 text-gray-400 text-xs">© 2026 木酢達人 - 祝您馬到成功</p>
+      <p className="mt-8 text-gray-400 text-xs tracking-widest">© 2026 木酢達人 - AI 祝您馬到成功</p>
     </div>
   );
 };
 
-// --- Main App Component ---
+// --- 主應用 ---
 
-const App: React.FC = () => {
+export default function App() {
   const [state, setState] = useState<GameState>(GameState.START);
-  const [currentFortune, setCurrentFortune] = useState<Fortune | null>(null);
-  const [history, setHistory] = useState<FortuneRecord[]>([]);
+  const [fortune, setFortune] = useState<FortuneRecord | null>(null);
 
-  // Load history from localStorage on mount
   useEffect(() => {
-    const saved = localStorage.getItem('fortune_history');
+    // 檢查 localStorage 是否已有抽籤紀錄 (防重抽)
+    const saved = localStorage.getItem('muzaku_pet_fortune_2026');
     if (saved) {
       try {
-        setHistory(JSON.parse(saved));
+        setFortune(JSON.parse(saved));
+        setState(GameState.RESULT);
       } catch (e) {
-        console.error("Failed to parse history", e);
+        localStorage.removeItem('muzaku_pet_fortune_2026');
       }
     }
   }, []);
 
-  // Save history to localStorage when updated
-  useEffect(() => {
-    localStorage.setItem('fortune_history', JSON.stringify(history));
-  }, [history]);
+  const generateAIFortune = async (rank: string) => {
+    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+    const config = RANK_CONFIG[rank];
+    
+    const prompt = `你是一位精通寵物心理與傳統命理的「木酢靈師」。
+    請為一位飼主生成 2026 馬年的「寵物開運靈籤」。
+    目前的籤種級別是：${rank}
+    
+    請包含以下內容並嚴格以 JSON 格式輸出：
+    1. title: 籤種完整標題 (例如：${rank} 踏踏聚寶籤)
+    2. poem: 四句七言籤詩 (內容須優雅、結合馬年、寵物習性與吉兆)
+    3. interpretation: 解籤語 (約 80-100 字，幽默溫馨地將寵物行為連結到飼主新年的財運、事業或人緣)
+    4. recommendation: 一款木酢達人具代表性產品的推薦語 (例如：清潔慕斯、洗毛精、除臭噴霧、護肉墊膏)
+    
+    請確保內容符合「木酢達人」天然、純粹、愛護環境與寵物的形象。`;
 
-  const hasDrawn = useMemo(() => history.length > 0, [history]);
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-3-flash-preview',
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              poem: { type: Type.STRING },
+              interpretation: { type: Type.STRING },
+              recommendation: { type: Type.STRING },
+            },
+            required: ["title", "poem", "interpretation", "recommendation"]
+          }
+        }
+      });
+
+      const data = JSON.parse(response.text);
+      const newRecord: FortuneRecord = {
+        ...data,
+        award: config.award,
+        code: config.code,
+        rank: rank,
+        timestamp: Date.now()
+      };
+      
+      localStorage.setItem('muzaku_pet_fortune_2026', JSON.stringify(newRecord));
+      setFortune(newRecord);
+      setState(GameState.RESULT);
+    } catch (error) {
+      console.error("AI Generation Error:", error);
+      setState(GameState.ERROR);
+    }
+  };
 
   const startDraw = useCallback(() => {
-    // If user already has a history, directly show the latest result instead of re-drawing
-    if (hasDrawn) {
-      const lastRecord = history[history.length - 1];
-      const fortune = FORTUNES.find(f => f.id === lastRecord.fortuneId) || FORTUNES[0];
-      setCurrentFortune(fortune);
+    if (fortune) {
       setState(GameState.RESULT);
       return;
     }
 
     setState(GameState.ANIMATING);
-    setTimeout(() => {
-      const randomIndex = Math.floor(Math.random() * FORTUNES.length);
-      const fortune = FORTUNES[randomIndex];
-      
-      const newRecord: FortuneRecord = {
-        timestamp: Date.now(),
-        fortuneId: fortune.id,
-        title: fortune.title,
-        code: fortune.code,
-        award: fortune.award
-      };
-      
-      setHistory([newRecord]); // Enforcement: Replace or set as single record
-      setCurrentFortune(fortune);
-      setState(GameState.RESULT);
-    }, 3000); 
-  }, [hasDrawn, history]);
+    
+    // 加權機率邏輯
+    const r = Math.random() * 100;
+    let rank = "【吉】";
+    for (const [key, config] of Object.entries(RANK_CONFIG)) {
+      if (r >= config.range[0] && r < config.range[1]) {
+        rank = key;
+        break;
+      }
+    }
 
-  const resetGame = useCallback(() => {
-    setState(GameState.START);
-    setCurrentFortune(null);
-  }, []);
+    // 延遲一段時間模擬抽籤動畫過程
+    setTimeout(() => {
+      generateAIFortune(rank);
+    }, 3000);
+  }, [fortune]);
 
   return (
-    <div className="relative min-h-[600px] flex items-center justify-center">
-      <div className="fixed top-4 left-4 text-3xl opacity-20">🧧</div>
-      <div className="fixed top-4 right-4 text-3xl opacity-20">🧧</div>
-      <div className="fixed bottom-4 left-4 text-3xl opacity-20 rotate-12">🐎</div>
-      <div className="fixed bottom-4 right-4 text-3xl opacity-20 -rotate-12">🍊</div>
+    <div className="relative w-full max-w-md mx-auto py-4">
+      <div className="fixed top-4 left-4 text-3xl opacity-10 pointer-events-none">🧧</div>
+      <div className="fixed top-20 right-8 text-4xl opacity-10 pointer-events-none">🍊</div>
+      <div className="fixed bottom-20 left-8 text-4xl opacity-10 pointer-events-none">🐎</div>
 
-      <main className="w-full">
-        {state === GameState.START && (
-          <StartScreen 
-            onStart={startDraw} 
-            onShowHistory={() => setState(GameState.HISTORY)} 
-            hasDrawn={hasDrawn}
-          />
-        )}
-
-        {state === GameState.ANIMATING && (
-          <AnimationScreen />
-        )}
-
-        {state === GameState.RESULT && currentFortune && (
-          <ResultScreen fortune={currentFortune} onShowHistory={() => setState(GameState.HISTORY)} />
-        )}
-
-        {state === GameState.HISTORY && (
-          <HistoryScreen 
-            history={history} 
-            onBack={resetGame} 
-          />
+      <main className="px-2">
+        {state === GameState.START && <StartScreen onStart={startDraw} hasDrawn={!!fortune} />}
+        {state === GameState.ANIMATING && <AnimationScreen />}
+        {state === GameState.RESULT && fortune && <ResultScreen fortune={fortune} />}
+        {state === GameState.ERROR && (
+          <div className="text-center p-12 bg-white rounded-3xl border-4 border-red-500 shadow-2xl">
+            <div className="text-6xl mb-6">🏮</div>
+            <h2 className="text-2xl font-black text-red-600 mb-4 font-serif">氣場擾動...</h2>
+            <p className="text-gray-600 mb-8 leading-relaxed">神獸正在休息，目前感應較弱。<br/>請稍後再試，或重新整理頁面。</p>
+            <button 
+              onClick={() => setState(GameState.START)} 
+              className="bg-newyear-red text-white font-bold px-10 py-3 rounded-full shadow-lg"
+            >
+              重新感應
+            </button>
+          </div>
         )}
       </main>
     </div>
   );
-};
-
-export default App;
+}

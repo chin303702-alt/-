@@ -3,8 +3,8 @@
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>2026 新春求好籤！紅包馬上到</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>2026 木酢靈師｜馬年新春求好籤</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;700;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -61,34 +61,22 @@
             background-color: #FDFBF7;
             font-family: 'Noto Serif TC', serif;
             overflow-x: hidden;
+            -webkit-tap-highlight-color: transparent;
         }
-        .chinese-border {
-            border: 4px double #F2A900;
-            position: relative;
-        }
-        .chinese-border::before, .chinese-border::after {
-            content: "🧧";
-            position: absolute;
-            font-size: 1.5rem;
-        }
-        .chinese-border::before { top: -15px; left: -15px; }
-        .chinese-border::after { bottom: -15px; right: -15px; }
-
-        .hidden-screen {
-            display: none !important;
-        }
-
         .fortune-paper {
             background-image: radial-gradient(#fff9e6 1px, transparent 0);
             background-size: 20px 20px;
+            box-shadow: inset 0 0 50px rgba(0,0,0,0.02);
         }
-
         @keyframes drawOut {
-            0% { transform: translateY(100%) scale(0.5); opacity: 0; }
-            100% { transform: translateY(0) scale(1); opacity: 1; }
+            0% { transform: translateY(50px); opacity: 0; }
+            100% { transform: translateY(0); opacity: 1; }
         }
         .animate-draw {
-            animation: drawOut 0.8s ease-out forwards;
+            animation: drawOut 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+        .red-envelope-shadow {
+            box-shadow: 0 10px 25px -5px rgba(217, 56, 30, 0.3);
         }
     </style>
 <script type="importmap">
@@ -96,7 +84,8 @@
   "imports": {
     "react": "https://esm.sh/react@^19.2.4",
     "react/": "https://esm.sh/react@^19.2.4/",
-    "react-dom/": "https://esm.sh/react-dom@^19.2.4/"
+    "react-dom/": "https://esm.sh/react-dom@^19.2.4/",
+    "@google/genai": "https://esm.sh/@google/genai@^1.41.0"
   }
 }
 </script>
